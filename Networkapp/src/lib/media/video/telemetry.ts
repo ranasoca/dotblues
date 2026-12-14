@@ -6,7 +6,6 @@ import {
   type ProbedMetadata,
   type VideoCompressSkipReason,
 } from '#/lib/media/video/types'
-import {Sentry} from '#/logger/sentry/lib'
 import {type Metrics} from '#/analytics/metrics'
 
 type MetricFn = <E extends keyof Metrics>(event: E, payload: Metrics[E]) => void
@@ -70,52 +69,11 @@ export function createVideoTelemetry({
   let phaseStartedAt = startedAt
   let jobId: string | undefined
   let uploadBytes: number | undefined
-  let txnEnded = false
   let abortBound = true
 
-  // Parent span: full selection->ready arc. Inactive so phase spans can be
-  // attached as children regardless of the current async context.
-  const txn = Sentry.startInactiveSpan({
-    name: 'video.upload',
-    op: 'video.upload',
-    attributes: {
-      uploadId,
-      engine,
-      'video.source.mime': asset.mimeType ?? 'unknown',
-      'video.source.bytes': asset.fileSize ?? 0,
-      'video.source.durationMs': asset.duration ?? 0,
-      'video.source.width': asset.width ?? 0,
-      'video.source.height': asset.height ?? 0,
-    },
-  })
-
-  let phaseSpan: ReturnType<typeof Sentry.startInactiveSpan> | undefined
-
-  function endPhaseSpan() {
-    if (!phaseSpan) return
-    phaseSpan.end()
-    phaseSpan = undefined
-  }
-
-  function enterPhase(next: Phase, spanName: string) {
-    endPhaseSpan()
+  function enterPhase(next: Phase) {
     phase = next
     phaseStartedAt = Date.now()
-    phaseSpan = Sentry.withActiveSpan(txn, () =>
-      Sentry.startInactiveSpan({
-        name: spanName,
-        op: spanName,
-        attributes: {uploadId, engine},
-      }),
-    )
-  }
-
-  function endTxn(outcome: 'ok' | 'error' | 'cancelled') {
-    if (txnEnded) return
-    txnEnded = true
-    endPhaseSpan()
-    txn.setAttribute('outcome', outcome)
-    txn.end()
   }
 
   function detachAbort() {
@@ -134,7 +92,6 @@ export function createVideoTelemetry({
         elapsedInPhaseMs: Date.now() - phaseStartedAt,
       })
     }
-    endTxn('cancelled')
     abortBound = false
   }
   signal.addEventListener('abort', onAbort, {once: true})
@@ -156,7 +113,7 @@ export function createVideoTelemetry({
     },
 
     compressStarted() {
-      enterPhase('compress', 'video.compress')
+      enterPhase('compress')
       metric('video:upload:compressStarted', {
         uploadId,
         engine,
@@ -191,7 +148,6 @@ export function createVideoTelemetry({
         mimeType,
         elapsedMs: Date.now() - phaseStartedAt,
       })
-      endPhaseSpan()
       phase = undefined
     },
 
@@ -204,7 +160,6 @@ export function createVideoTelemetry({
         outputMimeType: mimeType,
         elapsedMs: Date.now() - phaseStartedAt,
       })
-      endPhaseSpan()
       phase = undefined
     },
 
@@ -216,13 +171,12 @@ export function createVideoTelemetry({
         errorMessage: errorMessage(e),
         elapsedMs: Date.now() - phaseStartedAt,
       })
-      endTxn('error')
       detachAbort()
     },
 
     uploadStarted(bytes) {
       uploadBytes = bytes
-      enterPhase('upload', 'video.upload.transfer')
+      enterPhase('upload')
       metric('video:upload:uploadStarted', {uploadId, engine, bytes})
     },
 
@@ -239,7 +193,6 @@ export function createVideoTelemetry({
         throughputBytesPerSec:
           elapsedMs > 0 ? Math.round((bytes * 1000) / elapsedMs) : 0,
       })
-      endPhaseSpan()
       phase = undefined
     },
 
@@ -251,13 +204,12 @@ export function createVideoTelemetry({
         errorClass: errorClass(e),
         elapsedMs: Date.now() - phaseStartedAt,
       })
-      endTxn('error')
       detachAbort()
     },
 
     processingStarted(id) {
       jobId = id
-      enterPhase('processing', 'video.processing')
+      enterPhase('processing')
       metric('video:upload:processingStarted', {uploadId, engine, jobId: id})
     },
 
@@ -268,10 +220,6 @@ export function createVideoTelemetry({
         jobId: jobId ?? '',
         elapsedMs: Date.now() - phaseStartedAt,
       })
-      // Upload pipeline is done; publish is a separate user action that
-      // fires its own event. Releases the parent span so its duration
-      // measures upload work, not idle composer time.
-      endTxn('ok')
       detachAbort()
     },
 
@@ -283,7 +231,6 @@ export function createVideoTelemetry({
         errorClass: errorClass(e),
         elapsedMs: Date.now() - phaseStartedAt,
       })
-      endTxn('error')
       detachAbort()
     },
 

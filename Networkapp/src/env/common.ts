@@ -84,45 +84,6 @@ export const MOD_PROXY_DID: DidString | undefined =
   process.env.EXPO_PUBLIC_MOD_PROXY_DID
 
 /**
- * Metrics API host
- */
-export const METRICS_API_HOST: string =
-  process.env.EXPO_PUBLIC_METRICS_API_HOST || 'https://events.bsky.app'
-
-/**
- * Growthbook API host
- */
-export const GROWTHBOOK_API_HOST: string =
-  process.env.EXPO_PUBLIC_GROWTHBOOK_API_HOST || `${METRICS_API_HOST}/gb`
-
-/**
- * Growthbook client key
- */
-export const GROWTHBOOK_CLIENT_KEY: string =
-  process.env.EXPO_PUBLIC_GROWTHBOOK_CLIENT_KEY || 'sdk-7gkUkGy9wguUjyFe'
-
-/**
- * Sentry DSN for telemetry
- */
-export const SENTRY_DSN: string | undefined = process.env.EXPO_PUBLIC_SENTRY_DSN
-
-/**
- * Sentry release name. Sentry only compares releases by version when they're
- * named `package@version` - a bare version gets ordered by when its release
- * record was created, which makes "resolved in release" regress on events
- * from older builds. The package matches the native SDK's default release
- * name. Source map uploads must use the same name, see `SENTRY_RELEASE` in
- * the CI workflows, `Dockerfile` and `scripts/post-web-build.js`.
- */
-export const SENTRY_RELEASE = `xyz.blueskyweb.app@${RELEASE_VERSION}`
-
-/**
- * Bitdrift API key. If undefined, Bitdrift should be disabled.
- */
-export const BITDRIFT_API_KEY: string | undefined =
-  process.env.EXPO_PUBLIC_BITDRIFT_API_KEY
-
-/**
  * GCP project ID which is required for native device attestation. On web, this
  * should be unset and evaluate to 0.
  */

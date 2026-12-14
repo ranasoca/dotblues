@@ -49,10 +49,6 @@ import {
   createPlaybackDurationTracker,
   hasPlaybackStarted,
 } from '#/lib/media/video/analytics'
-import {
-  createPlaybackTelemetry,
-  type PlaybackTelemetry,
-} from '#/lib/media/video/playbackTelemetry'
 import {getHomeNavigationAction} from '#/lib/routes/navigation'
 import {
   type CommonNavigatorParams,
@@ -682,7 +678,7 @@ function VideoItemInner({
     return () => durationTracker.flush('unmounted')
   }, [durationTracker])
 
-  usePlaybackTelemetry({
+  usePlaybackFailureMetric({
     player,
     active,
     playlist: embed.playlist,
@@ -753,11 +749,10 @@ function VideoItemInner({
 }
 
 /**
- * Opens a Sentry playback span while this item is the active video. Adjacent
- * players are preloaded by updateVideoState, so record whether the player was
- * already ready at activation to separate load time from swipe latency.
+ * Adjacent players are preloaded and can error before the user ever swipes to
+ * them - only count failures the user actually sees.
  */
-function usePlaybackTelemetry({
+function usePlaybackFailureMetric({
   player,
   active,
   playlist,
@@ -769,52 +764,16 @@ function usePlaybackTelemetry({
   presentation: 'video' | 'gif'
 }) {
   const ax = useAnalytics()
-  const telemetryRef = useRef<PlaybackTelemetry | null>(null)
-
-  useEffect(() => {
-    if (!active) return
-    if (telemetryRef.current == null) {
-      telemetryRef.current = createPlaybackTelemetry({
-        surface: 'immersiveFeed',
-        presentation,
-      })
-    }
-    const telemetry = telemetryRef.current
-    const preloaded = player.status === 'readyToPlay'
-    telemetry.activated({preloaded})
-    if (preloaded) {
-      telemetry.ready()
-    }
-    return () => {
-      telemetry.deactivated()
-    }
-  }, [active, player, presentation])
 
   useEventListener(player, 'statusChange', evt => {
-    if (evt.status === 'readyToPlay') {
-      telemetryRef.current?.ready()
-    } else if (evt.status === 'error') {
-      const message = evt.error?.message ?? 'unknown'
-      telemetryRef.current?.error(message)
-      /*
-       * Adjacent players are preloaded and can error before the user ever
-       * swipes to them - only count failures the user actually sees.
-       */
-      if (active) {
-        ax.metric('video:playback:failed', {
-          surface: 'immersiveFeed',
-          presentation,
-          errorClass: 'PlayerError',
-          errorMessage: message.slice(0, 256),
-          playlist,
-        })
-      }
-    }
-  })
-
-  useEventListener(player, 'playingChange', evt => {
-    if (evt.isPlaying) {
-      telemetryRef.current?.playing()
+    if (evt.status === 'error' && active) {
+      ax.metric('video:playback:failed', {
+        surface: 'immersiveFeed',
+        presentation,
+        errorClass: 'PlayerError',
+        errorMessage: (evt.error?.message ?? 'unknown').slice(0, 256),
+        playlist,
+      })
     }
   })
 }

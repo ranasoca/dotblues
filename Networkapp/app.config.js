@@ -45,8 +45,6 @@ module.exports = function (_config) {
   const UPDATES_ENABLED =
     (IS_TESTFLIGHT || IS_PRODUCTION) && !process.env.DISABLE_UPDATES
 
-  const USE_SENTRY = Boolean(process.env.SENTRY_AUTH_TOKEN)
-
   /**
    * Apps the share sheet can detect, generated from the share platform
    * catalog. Changing these needs a native build.
@@ -374,32 +372,6 @@ module.exports = function (_config) {
          */
         './plugins/withAndroidStylesSystemBarsPlugin.js',
         ['expo-navigation-bar', {enforceContrast: false}],
-        /*
-         * Expo runs Gradle mods in reverse registration order. Keep Bitdrift
-         * before Sentry so its plugins block is prepended after Sentry's apply
-         * statement and remains at the top, as required by Gradle.
-         */
-        [
-          '@bitdrift/react-native',
-          {
-            networkInstrumentation: true,
-          },
-        ],
-        ...(USE_SENTRY
-          ? [
-              /** @type {[string, any]} */ ([
-                '@sentry/react-native/expo',
-                {
-                  organization: 'blueskyweb',
-                  project: 'app',
-                  url: 'https://sentry.io',
-                  experimental_android: {
-                    enableAndroidGradlePlugin: true,
-                  },
-                },
-              ]),
-            ]
-          : []),
         [
           'expo-build-properties',
           {

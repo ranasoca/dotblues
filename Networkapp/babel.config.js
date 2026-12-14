@@ -21,51 +21,6 @@ const stripSymbolLocs = () => ({
   },
 })
 
-/**
- * Inline Sentry's debug flags before Metro tree shaking. Replacing only the
- * global is insufficient because Metro cannot propagate DEBUG_BUILD's value
- * across module boundaries to remove the guarded logging code.
- *
- * @param {{types: typeof import('@babel/types')}} api
- * @returns {import('@babel/core').PluginObj}
- */
-const stripSentryDebug = ({types}) => ({
-  visitor: {
-    ImportDeclaration(path, state) {
-      if (
-        !/[/\\]node_modules[/\\]@sentry[/\\]/.test(state.filename ?? '') ||
-        !/^(?:\.\.?\/)+debug-build(?:\.js)?$/.test(path.node.source.value)
-      ) {
-        return
-      }
-
-      for (const specifier of path.get('specifiers')) {
-        if (
-          !specifier.isImportSpecifier() ||
-          !types.isIdentifier(specifier.node.imported, {name: 'DEBUG_BUILD'})
-        ) {
-          continue
-        }
-        const binding = path.scope.getBinding(specifier.node.local.name)
-        for (const reference of binding?.referencePaths ?? []) {
-          // Preserve re-exports; only replace expressions using this binding.
-          if (!reference.parentPath.isExportSpecifier()) {
-            reference.replaceWith(types.booleanLiteral(false))
-          }
-        }
-      }
-    },
-    ReferencedIdentifier(path) {
-      if (
-        path.node.name === '__SENTRY_DEBUG__' &&
-        !path.scope.hasBinding('__SENTRY_DEBUG__')
-      ) {
-        path.replaceWith(types.booleanLiteral(false))
-      }
-    },
-  },
-})
-
 const workletsPluginOptions = {
   bundleMode: true,
   strictGlobal: true, // optional, but recommended
@@ -115,9 +70,7 @@ module.exports = function (api) {
             '@babel/plugin-transform-dynamic-import',
           ]
         : []),
-      ...(api.env('production')
-        ? ['transform-remove-console', stripSentryDebug]
-        : []),
+      ...(api.env('production') ? ['transform-remove-console'] : []),
 
       stripSymbolLocs,
       ['react-native-worklets/plugin', workletsPluginOptions], // NOTE: this plugin MUST be last

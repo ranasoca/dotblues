@@ -128,17 +128,6 @@ jest.mock('@bsky.app/expo-guess-language', () => ({
     .mockResolvedValue([{language: 'en', confidence: 1}]),
 }))
 
-jest.mock('sentry-expo', () => ({
-  init: () => jest.fn(),
-  Native: {
-    ReactNativeTracing: jest.fn().mockImplementation(() => ({
-      start: jest.fn(),
-      stop: jest.fn(),
-    })),
-    ReactNavigationInstrumentation: jest.fn(),
-  },
-}))
-
 jest.mock('crypto', () => ({}))
 
 jest.mock('expo-application', () => ({

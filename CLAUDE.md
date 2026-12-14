@@ -21,8 +21,14 @@ Each directory has its own `AGENTS.md` (imported by a one-line `CLAUDE.md`). Rea
 
 - Git layout is a bare repo (`../.git.d`) with worktrees; `main/` is the `main` worktree.
 - History is upstream social-app history plus one commit (`chore: initial commit`) that moved the app out of the repo root and added `Dataserver/`.
-- **`Networkapp/` is recorded in the index as a gitlink (mode 160000 → `fa6679270`) with no `.gitmodules` and no nested `.git`.** Files under `Networkapp/` are therefore invisible to git: edits there do not show in `git status`, cannot be committed, and a fresh clone gets an empty directory. Until this is converted to regular tracked files (or a real submodule), do not assume changes in `Networkapp/` are being versioned, and point this out when asked to commit work there.
-- The root `.gitignore` is a copy of social-app's; its root-anchored patterns (`/ios/`, `/android/`, `/dist/`) do not apply under `Networkapp/`, which has its own copy.
+- Both forks are plain tracked directories (no submodules). Upstream changes have to be ported by hand from `bluesky-social/social-app` and `bluesky-social/pds`.
+- `Networkapp/` has been cut down from upstream. Don't expect these when reading upstream docs or diffs, and don't reintroduce them when porting upstream changes:
+  - **Tooling:** its `.github/` (Bluesky CI, release and Slack automation), Crowdin config and scripts, `scripts/release/`, and the release/OTA/localization docs.
+  - **Side services:** `bskylink`, `bskyogcard`, `bskyembed` and the `embedr` binary in `bskyweb`. `bskyweb` still accepts `OGCARD_HOST`/`LINK_HOST` but nothing here provides them.
+  - **Locales:** English only. `AppLanguage` has a single member; to add a language, follow the comment on `dynamicActivate` in `src/locale/i18n.ts`.
+  - **Telemetry:** Sentry, bitdrift and GrowthBook are gone, including the "send error report" and beta-features screens that depended on them.
+- GitHub only runs workflows from the repo-root `.github/`, which does not exist. `Dataserver/.github/workflows/build-and-push-ghcr.yaml` is therefore inert until it is moved to the root and given `context: Dataserver`.
+- The root `.gitignore` is minimal; each fork keeps its own.
 
 ## Networkapp (client)
 
@@ -41,19 +47,24 @@ pnpm prettier                    # format check
 pnpm build-web                   # production web export into the bskyweb static dir
 ```
 
-Always go through the pnpm scripts, not the underlying tools. Do not run `pnpm intl:extract` / `intl:compile` by hand.
+Always go through the pnpm scripts, not the underlying tools. `Networkapp/AGENTS.md` says string extraction is done by a nightly CI job; that job no longer exists, so run `pnpm intl:extract` yourself after adding or removing user-facing strings.
+
+How analytics and feature gates work now (differs from upstream and from `AGENTS.md`):
+
+- `useAnalytics()` and its ~300 `ax.metric(...)` call sites are unchanged, but `src/analytics/metrics/client.ts` only writes events to the local debug log (`EXPO_PUBLIC_LOG_DEBUG=metric`). Nothing is sent anywhere.
+- `ax.features.enabled(...)` / `getValue(...)` are evaluated locally in `src/analytics/features/index.ts`. Every gate is off unless listed in `OVERRIDES` there. Note the naming: `*Enable` gates turn a feature on, `*Disable` gates turn one off.
+- The logger has no production transport; logs only reach the in-app system log (`src/logger/logDump.ts`) and, in development, the console.
 
 Pieces beyond `src/`:
 
-- `bskyweb/` – Go server that serves the built web bundle and server-rendered meta/embeds (`make build|test|lint|run-dev-bskyweb`). This plus `pnpm build-web` (root `Dockerfile`) is what a `rana.blue` web deployment consists of.
-- `bskyembed/`, `bskylink/`, `bskyogcard/` – separate pnpm projects for post embeds, the link shortener/redirector and OG card images, each with its own Dockerfile at `Networkapp/` root.
+- `bskyweb/` – Go server that serves the built web bundle and server-rendered meta tags (`make build|test|lint|run-dev-bskyweb`). This plus `pnpm build-web` (root `Dockerfile`) is what a `rana.blue` web deployment consists of.
 - `modules/` – local native Expo modules and iOS extensions (share extension, notification service, app clip, widgets).
 - `dev-env/` – mock atproto backend for Maestro E2E flows in `__e2e__/` (`pnpm e2e:mock-server`, `pnpm e2e:build`, `pnpm e2e:run __e2e__`).
 
 Where the fork diverges from upstream (the work of turning this into `rana.blue`):
 
 - `src/lib/constants.ts` – default service (`BSKY_SERVICE = https://bsky.social`), public AppView, embed/video/GIF/link-card hosts, help/ToS links. Pointing the default PDS at `data.rana.blue` starts here.
-- `src/env/common.ts` and `.env.example` – proxy DIDs and Bluesky-operated endpoints (metrics, Growthbook, Sentry, bitdrift, geolocation, app-config workers). These are Bluesky's telemetry and config services and should be replaced or disabled, not left pointing upstream.
+- `src/env/common.ts` and `.env.example` – proxy DIDs and the remaining Bluesky-operated endpoints the app still calls: geolocation (`ip.bsky.app`), live-events and app-config workers. Constants also still point at Bluesky's link-card, GIF and video services.
 - `app.config.js` – app name, slug, URL scheme, bundle/package IDs (`xyz.blueskyweb.app`), app groups, associated domains (`applinks:bsky.app`), OTA update URL.
 - `README.md` "Forking guidelines" and `ASSETS.md` – upstream requires forks to change branding, support links and analytics, and some assets (`assets/illustrations/`, `assets/icons/`, logos, some fonts) are **not** MIT-licensed and must be replaced before shipping.
 

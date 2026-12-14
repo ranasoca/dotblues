@@ -15,7 +15,6 @@ import {useGetTimeAgo} from '#/lib/hooks/useTimeAgo'
 import {useTLDs} from '#/lib/hooks/useTLDs'
 import {isEmailMaybeInvalid} from '#/lib/strings/email'
 import {matchXrpcError} from '#/lib/xrpc-error'
-import {type AppLanguage} from '#/locale/languages'
 import {useLanguagePrefs} from '#/state/preferences'
 import {useSession} from '#/state/session'
 import {atoms as a, web} from '#/alf'
@@ -344,22 +343,6 @@ function Inner() {
 function convertToKWSSupportedLanguage(
   appLanguage: string,
 ): string | undefined {
-  // `${Enum}` is how you get a type of string union of the enum values (???) -sfn
-  switch (appLanguage as `${AppLanguage}`) {
-    // only en is supported
-    case 'en-GB':
-      return 'en'
-    // pt-PT is pt (pt-BR is supported independently)
-    case 'pt-PT':
-      return 'pt'
-    // map Chinese variants to simplified or traditional
-    case 'zh-Hans-CN':
-      return 'zh-Hans'
-    case 'zh-Hant-HK':
-    case 'zh-Hant-TW':
-      return 'zh-Hant'
-    default:
-      // try and map directly - if undefined, they will have to pick from the dropdown
-      return KWS_SUPPORTED_LANGS.find(v => v.value === appLanguage)?.value
-  }
+  // if undefined, they will have to pick from the dropdown
+  return KWS_SUPPORTED_LANGS.find(v => v.value === appLanguage)?.value
 }

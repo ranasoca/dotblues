@@ -129,9 +129,6 @@ src/lexicons/
 *.aab
 *.ipa
 
-# ogcard assets
-bskyogcard/src/assets/fonts/noto-*
-
 # bskyweb build output
 bskyweb/static/media/*.webp
 bskyweb/static/media/*.jpg

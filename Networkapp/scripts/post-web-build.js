@@ -1,6 +1,5 @@
 const path = require('node:path')
 const fs = require('node:fs')
-const {execFileSync} = require('node:child_process')
 
 const projectRoot = path.join(__dirname, '..')
 const distDir = path.join(projectRoot, 'dist')
@@ -166,56 +165,3 @@ copyDir(path.join(distDir, '_expo'), path.join(bskywebStatic, '_expo'))
 
 // Copy assets (fonts, images, icons, etc.) referenced as /static/assets/... by the bundle.
 copyDir(path.join(distDir, 'assets'), path.join(bskywebStatic, 'assets'))
-
-// Upload source maps to Sentry
-if (
-  process.env.SENTRY_AUTH_TOKEN &&
-  process.env.SENTRY_AUTH_TOKEN != 'unknown'
-) {
-  const releasePackage = 'xyz.blueskyweb.app'
-  const release =
-    process.env.SENTRY_RELEASE ||
-    `${releasePackage}@${require(path.join(projectRoot, 'package.json')).version}`
-  /*
-   * The runtime reports `xyz.blueskyweb.app@` + (EXPO_PUBLIC_RELEASE_VERSION
-   * || package.json version) (SENTRY_RELEASE in src/env/common.ts), so maps
-   * uploaded under a bogus release never match incoming events. "null" and
-   * "undefined" catch `jq -r '.version'` stringifying a missing package.json
-   * version field, and the empty case catches an unset
-   * EXPO_PUBLIC_RELEASE_VERSION in the Dockerfile.
-   */
-  const version = release.startsWith(`${releasePackage}@`)
-    ? release.slice(releasePackage.length + 1)
-    : ''
-  if (!version || version === 'null' || version === 'undefined') {
-    throw new Error(
-      `Refusing to upload source maps under invalid Sentry release ${JSON.stringify(release)}. ` +
-        `Set SENTRY_RELEASE to "${releasePackage}@<version>" or restore the "version" field in package.json.`,
-    )
-  }
-  const dist = process.env.SENTRY_DIST || undefined
-  const sourceMapDir = path.join(distDir, '_expo', 'static')
-
-  console.log(`Uploading source maps to Sentry (release: ${release})`)
-  const args = [
-    'sourcemaps',
-    'upload',
-    '--org',
-    'blueskyweb',
-    '--project',
-    'app',
-    '--release',
-    release,
-    ...(dist ? ['--dist', dist] : []),
-    sourceMapDir,
-  ]
-  try {
-    execFileSync('sentry-cli', args, {stdio: 'inherit', cwd: projectRoot})
-    console.log('Sentry source map upload complete')
-  } catch (e) {
-    console.error('Sentry source map upload failed:', e.message)
-    process.exit(1)
-  }
-} else {
-  console.log('Skipping Sentry source map upload (SENTRY_AUTH_TOKEN not set)')
-}

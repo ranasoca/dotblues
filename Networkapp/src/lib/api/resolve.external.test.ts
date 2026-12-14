@@ -3,41 +3,16 @@ import {afterEach, beforeEach, expect, jest, test} from '@jest/globals'
 import {type LinkResolvers, resolveLink} from '#/lib/api/resolve'
 import {type ComposerImage, type ImageMeta} from '#/state/gallery'
 
-const mockPreviewSpan = {setAttribute: jest.fn(), end: jest.fn()}
-const mockMetadataSpan = {setAttribute: jest.fn(), end: jest.fn()}
-const mockThumbnailSpan = {setAttribute: jest.fn(), end: jest.fn()}
 const mockCreateComposerImage =
   jest.fn<(...args: unknown[]) => Promise<ComposerImage>>()
 const mockDownloadAndResize =
   jest.fn<(...args: unknown[]) => Promise<ImageMeta | undefined>>()
-jest.mock('#/logger/sentry/lib', () => ({
-  Sentry: {
-    startInactiveSpan: jest.fn(({name}: {name: string}) => {
-      switch (name) {
-        case 'link.preview':
-          return mockPreviewSpan
-        case 'link.preview.metadata':
-          return mockMetadataSpan
-        case 'link.preview.thumbnail':
-          return mockThumbnailSpan
-        default:
-          throw new Error(`Unexpected span: ${name}`)
-      }
-    }),
-    withActiveSpan: jest.fn((_span: unknown, callback: () => unknown) =>
-      callback(),
-    ),
-  },
-}))
 jest.mock('#/lib/media/manip', () => ({
   downloadAndResize: (...args: unknown[]) => mockDownloadAndResize(...args),
 }))
 jest.mock('#/state/gallery', () => ({
   createComposerImage: (...args: unknown[]) => mockCreateComposerImage(...args),
 }))
-
-const {Sentry}: {Sentry: typeof import('#/logger/sentry/lib').Sentry} =
-  jest.requireMock('#/logger/sentry/lib')
 
 const targetUrl = 'https://docs.example/article'
 const imageUrl = 'https://images.example/thumbnail.png'
@@ -73,7 +48,7 @@ afterEach(() => {
   jest.restoreAllMocks()
 })
 
-test('external preview data and spans include thumbnail preparation', async () => {
+test('external preview data includes thumbnail preparation', async () => {
   let finishThumbnail!: (value: ComposerImage) => void
   const thumbnailReady = new Promise<ComposerImage>(resolve => {
     finishThumbnail = resolve
@@ -88,10 +63,6 @@ test('external preview data and spans include thumbnail preparation', async () =
   const resolution = resolveLink({} as LinkResolvers, targetUrl)
   await thumbnailStarted
 
-  expect(mockMetadataSpan.end).toHaveBeenCalledTimes(1)
-  expect(mockThumbnailSpan.end).not.toHaveBeenCalled()
-  expect(mockPreviewSpan.end).not.toHaveBeenCalled()
-
   finishThumbnail(thumbnail)
   const result = await resolution
 
@@ -105,16 +76,9 @@ test('external preview data and spans include thumbnail preparation', async () =
     authorDid: 'did:plc:author',
     thumb: thumbnail,
   })
-  expect(mockPreviewSpan.setAttribute.mock.calls).toEqual([
-    ['metadata.has_image', true],
-    ['outcome', 'success'],
-  ])
-  expect(mockMetadataSpan.end).toHaveBeenCalledTimes(1)
-  expect(mockThumbnailSpan.end).toHaveBeenCalledTimes(1)
-  expect(mockPreviewSpan.end).toHaveBeenCalledTimes(1)
 })
 
-test('external metadata without an image still records a real preview attempt', async () => {
+test('external metadata without an image still resolves', async () => {
   jest
     .mocked(fetch)
     .mockResolvedValue(new Response(JSON.stringify({...metadata, image: ''})))
@@ -130,18 +94,10 @@ test('external metadata without an image still records a real preview attempt', 
     thumb: undefined,
   })
   expect(mockDownloadAndResize).not.toHaveBeenCalled()
-  expect(Sentry.startInactiveSpan).toHaveBeenCalledTimes(2)
-  expect(mockPreviewSpan.setAttribute.mock.calls).toEqual([
-    ['metadata.has_image', false],
-    ['outcome', 'no_image'],
-  ])
-  expect(mockMetadataSpan.end).toHaveBeenCalledTimes(1)
-  expect(mockThumbnailSpan.end).not.toHaveBeenCalled()
-  expect(mockPreviewSpan.end).toHaveBeenCalledTimes(1)
 })
 
 test.each(['network', 'metadata response'])(
-  '%s errors skip thumbnails and still finish the preview span',
+  '%s errors skip thumbnails',
   async failure => {
     if (failure === 'network') {
       jest.mocked(fetch).mockRejectedValue(new Error('offline'))
@@ -162,19 +118,11 @@ test.each(['network', 'metadata response'])(
       thumb: undefined,
     })
     expect(mockDownloadAndResize).not.toHaveBeenCalled()
-    expect(Sentry.startInactiveSpan).toHaveBeenCalledTimes(2)
-    expect(mockPreviewSpan.setAttribute.mock.calls).toEqual([
-      ['metadata.has_image', false],
-      ['outcome', 'metadata_error'],
-    ])
-    expect(mockMetadataSpan.end).toHaveBeenCalledTimes(1)
-    expect(mockThumbnailSpan.end).not.toHaveBeenCalled()
-    expect(mockPreviewSpan.end).toHaveBeenCalledTimes(1)
   },
 )
 
 test.each(['download', 'empty download', 'processing'])(
-  'thumbnail %s failures preserve metadata and finish both phases',
+  'thumbnail %s failures preserve metadata',
   async failure => {
     if (failure === 'download') {
       mockDownloadAndResize.mockRejectedValue(new Error('offline'))
@@ -196,13 +144,6 @@ test.each(['download', 'empty download', 'processing'])(
     expect(mockCreateComposerImage).toHaveBeenCalledTimes(
       failure === 'processing' ? 1 : 0,
     )
-    expect(mockPreviewSpan.setAttribute.mock.calls).toEqual([
-      ['metadata.has_image', true],
-      ['outcome', 'thumbnail_error'],
-    ])
-    expect(mockMetadataSpan.end).toHaveBeenCalledTimes(1)
-    expect(mockThumbnailSpan.end).toHaveBeenCalledTimes(1)
-    expect(mockPreviewSpan.end).toHaveBeenCalledTimes(1)
   },
 )
 
@@ -210,7 +151,7 @@ test.each([
   'https://images.example/photo.jpg',
   'https://bsky.app/profile/example.test',
   'not a URL',
-])('skipped metadata for %s creates no preview spans', async uri => {
+])('skipped metadata for %s makes no request', async uri => {
   const result = await resolveLink({} as LinkResolvers, uri)
 
   expect(result).toMatchObject({
@@ -222,7 +163,6 @@ test.each([
   })
   expect(fetch).not.toHaveBeenCalled()
   expect(mockDownloadAndResize).not.toHaveBeenCalled()
-  expect(Sentry.startInactiveSpan).not.toHaveBeenCalled()
 })
 
 test.each([
@@ -230,7 +170,7 @@ test.each([
   'http://bsky.app/profile/example.test',
   'https://BSKY.APP/profile/example.test',
   'https://www.bsky.app/profile/example.test',
-])('internal metadata requests for %s create no preview spans', async uri => {
+])('internal metadata requests for %s resolve', async uri => {
   const result = await resolveLink({} as LinkResolvers, uri)
 
   expect(fetch).toHaveBeenCalledTimes(1)
@@ -240,5 +180,4 @@ test.each([
     title: metadata.title,
     thumb: thumbnail,
   })
-  expect(Sentry.startInactiveSpan).not.toHaveBeenCalled()
 })

@@ -7,10 +7,6 @@ import {Trans} from '@lingui/react/macro'
 
 import {getCurrentState, useOnAppStateChange} from '#/lib/appState'
 import {createPlaybackDurationTracker} from '#/lib/media/video/analytics'
-import {
-  createPlaybackTelemetry,
-  type PlaybackTelemetry,
-} from '#/lib/media/video/playbackTelemetry'
 import {ErrorBoundary} from '#/view/com/util/ErrorBoundary'
 import {atoms as a, platform} from '#/alf'
 import {Button} from '#/components/Button'
@@ -84,11 +80,6 @@ function InnerWrapper({embed, post}: Props) {
   const [isActive, setIsActive] = useState(false)
   const showSpinner = useThrottledValue(isActive && isLoading, 100)
 
-  /*
-   * Created lazily on first activation so videos that are never scrolled into
-   * the active position cost nothing.
-   */
-  const telemetryRef = useRef<PlaybackTelemetry | null>(null)
   const impressionTrackedRef = useRef(false)
   const playbackStartTrackedRef = useRef(false)
   const [durationTracker] = useState(() => {
@@ -112,7 +103,6 @@ function InnerWrapper({embed, post}: Props) {
   })
   useEffect(() => {
     return () => {
-      telemetryRef.current?.deactivated()
       durationTracker.flush('unmounted')
     }
   }, [durationTracker])
@@ -134,39 +124,22 @@ function InnerWrapper({embed, post}: Props) {
         setStatus={s => {
           setStatus(s)
           durationTracker.setPlaying(s === 'playing')
-          if (s === 'playing') {
-            telemetryRef.current?.playing()
-          }
         }}
         setIsLoading={loading => {
           setIsLoading(loading)
           durationTracker.setBuffering(loading)
-          if (!loading) {
-            telemetryRef.current?.ready()
-          }
         }}
         setIsActive={active => {
           setIsActive(active)
           durationTracker.setActive(active)
-          if (active) {
-            if (!impressionTrackedRef.current) {
-              impressionTrackedRef.current = true
-              ax.metric('video:impression', {
-                postUri: post?.uri,
-                postAuthorDid: post?.author.did,
-                context: 'embed',
-                presentation: embed.presentation === 'gif' ? 'gif' : 'video',
-              })
-            }
-            if (telemetryRef.current == null) {
-              telemetryRef.current = createPlaybackTelemetry({
-                surface: 'feed',
-                presentation: embed.presentation === 'gif' ? 'gif' : 'video',
-              })
-            }
-            telemetryRef.current.activated()
-          } else {
-            telemetryRef.current?.deactivated()
+          if (active && !impressionTrackedRef.current) {
+            impressionTrackedRef.current = true
+            ax.metric('video:impression', {
+              postUri: post?.uri,
+              postAuthorDid: post?.author.did,
+              context: 'embed',
+              presentation: embed.presentation === 'gif' ? 'gif' : 'video',
+            })
           }
         }}
         onPlaybackStart={autoplay => {
@@ -185,7 +158,6 @@ function InnerWrapper({embed, post}: Props) {
         }}
         onError={error => {
           durationTracker.flush('error')
-          telemetryRef.current?.error(error)
           ax.metric('video:playback:failed', {
             surface: 'feed',
             presentation: embed.presentation === 'gif' ? 'gif' : 'video',

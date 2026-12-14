@@ -7,6 +7,3 @@ import "embed"
 // `__expo-metro-runtime-...js`.
 //go:embed all:static
 var StaticFS embed.FS
-
-//go:embed embedr-static/*
-var EmbedrStaticFS embed.FS
